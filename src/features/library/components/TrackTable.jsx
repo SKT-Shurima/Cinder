@@ -3,7 +3,7 @@
  * 列表滚动不会触发音频操作，当前歌曲的音柱随播放状态统一启停。
  */
 import React, { memo, useEffect, useMemo, useRef, useState } from "react"
-import { CircleAlert, Clock3, Folder, Heart, ImagePlus, ListPlus, Minus, Play, Search } from "lucide-react"
+import { CircleAlert, Clock3, Folder, Heart, ImagePlus, ListPlus, LoaderCircle, Minus, Play, Plus, Search } from "lucide-react"
 import CoverArt from "@/shared/ui/CoverArt.jsx"
 import IconButton from "@/shared/ui/IconButton.jsx"
 import PlaybackIndicator from "@/shared/ui/PlaybackIndicator.jsx"
@@ -14,18 +14,21 @@ import MusicSourceIcon from "@/shared/ui/MusicSourceIcon.jsx"
  * 单行绑定用户动作，不在渲染时请求封面或服务器元数据。
  * 警告只标记历史文件状态，远程和在线记录不会提供本地文件管理器入口。
  * 加入或移出歌单由用户逐首触发，双击、播放及加载元信息都不会创建歌单。
+ * 曲库、歌单和混合搜索均可追加队列，动作由播放器拥有，行组件不直接保存歌曲。
  */
 function TrackRow({
   track,
   index,
   active,
   playing,
+  preparing,
   liked,
   onPlay,
   onFavorite,
   onCover,
   onReveal,
   onPlaylist,
+  onQueue,
   onRemoveFromPlaylist,
 }) {
   const local = !track.sourceId && track.kind !== "online"
@@ -34,15 +37,18 @@ function TrackRow({
       data-track-id={track.id}
       className={`song-row song-grid ${active ? "current" : ""}`}
       style={{ top: index * 58, height: 58 }}
-      onDoubleClick={() => onPlay(track.id)}
+      onDoubleClick={() => !preparing && onPlay(track.id)}
     >
       <button
         type="button"
         className="row-play"
-        aria-label={`${active && playing ? "正在播放" : "播放"} ${track.title}`}
+        aria-label={`${preparing ? "正在准备" : active && playing ? "正在播放" : "播放"} ${track.title}`}
+        disabled={preparing}
         onClick={() => onPlay(track.id)}
       >
-        {active ? (
+        {preparing ? (
+          <LoaderCircle size={15} className="spin" />
+        ) : active ? (
           <PlaybackIndicator playing={playing} />
         ) : (
           <>
@@ -61,7 +67,13 @@ function TrackRow({
         <CoverArt className="row-cover" track={track} />
         <span>
           <span className="song-name">{track.title}</span>
-          <span className="song-format">{track.extension === ".flac" ? "SQ" : track.extension.substring(1).toUpperCase()}</span>
+          <span className="song-format">
+            {track.extension === ".online"
+              ? "在线"
+              : track.extension === ".flac"
+                ? "SQ"
+                : track.extension.substring(1).toUpperCase()}
+          </span>
           {Boolean(track.warnings?.length) && (
             <span className="file-warning" title="历史文件存在不完整片段，可能只能播放部分音频">
               <CircleAlert size={12} />
@@ -77,6 +89,7 @@ function TrackRow({
       <time className="song-duration">{track.sourceId && !track.duration ? "—:—" : clockLabel(track.duration)}</time>
       <div className="row-actions">
         <MusicSourceIcon track={track} />
+        {onQueue && <IconButton icon={Plus} onClick={() => onQueue(track.id)} label={`将 ${track.title} 加入播放队列`} />}
         {onPlaylist && <IconButton icon={ListPlus} onClick={() => onPlaylist(track)} label="加入歌单" />}
         {onRemoveFromPlaylist && <IconButton icon={Minus} onClick={() => onRemoveFromPlaylist(track.id)} label="从歌单移除" />}
         <IconButton icon={ImagePlus} onClick={() => onCover(track)} label="匹配或更换封面" />
@@ -95,6 +108,7 @@ function TrackTable({
   tracks,
   currentId,
   playing,
+  preparingId,
   favorites,
   resetKey,
   emptyMessage = "试试其他关键词，或导入一个音乐文件夹。",
@@ -147,6 +161,7 @@ function TrackTable({
                 liked={liked.has(track.id)}
                 active={currentId === track.id}
                 playing={playing}
+                preparing={preparingId === track.id}
               />
             ))}
           </div>

@@ -1,14 +1,14 @@
 /**
  * 根据导航模型展示音乐来源、歌手与用户歌单，侧栏只负责浏览和发起创建动作。
- * 导入、封面筛选与平台入口由应用层回调注入，避免依赖桌面 IPC 实现。
+ * 封面筛选、来源管理与歌单动作由应用层回调注入，避免依赖桌面 IPC 实现。
  */
 import React from "react"
-import { ChevronRight, Clock3, Cloud, Disc3, ListPlus, Heart, ListMusic, MicVocal, Music2, Server, Compass } from "lucide-react"
+import { ChevronRight, Clock3, Disc3, ListPlus, Heart, ListMusic, MicVocal, Music2, Server, Compass } from "lucide-react"
 import IconButton from "@/shared/ui/IconButton.jsx"
 import brandIcon from "@/assets/brand-icon.png"
 
 /**
- * 音乐库固定导航模型，在线和远程管理项按来源偏好隐藏。
+ * 音乐库固定导航模型，全部音乐统一浏览各来源，远程管理项按来源偏好隐藏。
  * 主题分类同时服务私人曲库与在线资源，入口不随在线音乐开关消失。
  */
 const destinations = [
@@ -16,7 +16,6 @@ const destinations = [
   { id: "songs", title: "全部音乐", icon: Music2 },
   { id: "themes", title: "主题歌单", icon: Compass },
   { id: "artists", title: "热门歌手", icon: MicVocal },
-  { id: "online", title: "在线音乐", icon: Cloud, source: "online" },
   { id: "remote", title: "远程音乐库", icon: Server, source: "remote" },
   { id: "favorites", title: "我喜欢的音乐", icon: Heart },
   { id: "recent", title: "最近播放", icon: Clock3 },
@@ -24,7 +23,7 @@ const destinations = [
 
 /**
  * 保持导航与当前浏览页关联，播放详情覆盖层不会改变侧栏选中项。
- * 关闭来源只隐藏对应管理入口，主题入口及已保存歌单继续保留。
+ * 远程管理按来源偏好隐藏，主题入口及已保存歌单继续保留。
  * 我的歌单只展示用户保存的记录，空歌单仍保留；加号不再导入文件夹或生成来源分组。
  */
 export default function LibrarySidebar({
@@ -36,7 +35,6 @@ export default function LibrarySidebar({
   busy,
   artists,
   onNavigate,
-  onOnline,
   onRemote,
   onAdd,
   onMissing,
@@ -62,7 +60,7 @@ export default function LibrarySidebar({
                 key={id}
                 type="button"
                 className={activePage === id ? "active" : ""}
-                onClick={() => (id === "online" ? onOnline() : id === "remote" ? onRemote() : onNavigate(id))}
+                onClick={() => (id === "remote" ? onRemote() : onNavigate(id))}
               >
                 <Glyph size={20} />
                 <span>{title}</span>

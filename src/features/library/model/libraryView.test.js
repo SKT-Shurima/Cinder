@@ -59,12 +59,13 @@ test("按歌名进行自然排序时不重排曲库与播放队列的数据源",
   )
 })
 
-test("列表搜索与缺失封面筛选可以同时生效", () => {
+test("缺失封面筛选只展示缺图歌曲，不修改原始曲库", () => {
   const view = createView()
   assert.deepEqual(
-    selectLibraryTracks({ ...view, trackSearch: "示例歌手", onlyMissing: true }).map(track => track.id),
+    selectLibraryTracks({ ...view, onlyMissing: true }).map(track => track.id),
     ["local2"],
   )
+  assert.equal(view.library.tracks.length, 4)
 })
 
 test("歌手详情失败后不继续展示上一批作品", () => {

@@ -11,6 +11,7 @@ import ArtworkSettings from "./ArtworkSettings.jsx"
 import { SoundControls } from "@/features/playback/components/SoundEffects.jsx"
 /**
  * 根据页签选择单个面板，所有面板共用偏好模型和稳定业务动作。
+ * 页脚展示本次发布版本，切换页签不改动当前播放及用户保存的连接配置。
  */
 export default function SettingsPage({ api, library, tab, onTab, busy, sound, actions }) {
   return (
@@ -40,7 +41,7 @@ export default function SettingsPage({ api, library, tab, onTab, busy, sound, ac
         )}
       </div>
       <p className="about-text">
-        Cinder 0.1.0 · 你的私人音乐库
+        Cinder 0.2.0 · 你的私人音乐库
         {library.scannedAt && <span>上次扫描 {new Date(library.scannedAt).toLocaleString("zh-CN")}</span>}
       </p>
     </div>

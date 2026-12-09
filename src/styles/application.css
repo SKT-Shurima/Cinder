@@ -613,12 +613,12 @@
   background: var(--button-accent-hover);
 }
 .outline-button {
-  background: #ffffff42;
-  border-color: var(--line);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
   color: var(--secondary);
 }
 .outline-button:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--accent-wash);
   color: var(--text);
 }
 .text-button {
@@ -4277,10 +4277,28 @@ kbd {
   border: 1px solid transparent;
 }
 .online-tabs > button.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent-wash) 68%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+.online-tabs > button:hover:not(.active) {
   color: var(--text);
-  background: var(--panel-bg);
-  border-color: var(--line);
-  box-shadow: 0 3px 8px #00000005;
+  background: color-mix(in srgb, var(--accent-wash) 40%, transparent);
+}
+.action-hint {
+  position: fixed;
+  z-index: 400;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface) 90%, var(--accent-wash));
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
 .online-tabs .provider-icon {
   width: 25px;
@@ -4694,14 +4712,26 @@ kbd {
   color: var(--secondary);
   font-size: 11px;
   padding: 0 9px 10px;
+  flex-wrap: wrap;
 }
 .unified-search-status > span {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex-wrap: wrap;
+}
+.unified-search-message small {
+  color: var(--faint);
+  font-size: 11px;
+}
+.unified-search-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 .song-grid {
-  grid-template-columns: 26px 30px minmax(200px, 2fr) minmax(100px, 1fr) minmax(100px, 1fr) 48px 140px;
+  grid-template-columns: 26px 30px minmax(200px, 2fr) minmax(100px, 1fr) minmax(100px, 1fr) 48px 170px;
 }
 .row-actions {
   opacity: 1;

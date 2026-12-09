@@ -19,13 +19,14 @@ import { containsLocalPath } from "../domain/catalog/localPaths.js"
 export class DesktopCommands {
   /**
    * 组合桌面依赖与用例门面，注册表只绑定固定能力，不暴露任意路径或方法名。
+   * 来源变更时取消旧目录查询，防止已关闭来源的结果继续回填。
    */
   constructor(context) {
     Object.assign(this, context)
     this.playlists = new PlaylistService(this.library)
     this.preferences = new PreferenceService(this.library, input => {
       if (input.musicSources || input.musicProviders) {
-        this.online.searchCache.clear()
+        this.online.catalogue.close()
         this.online.themes.close()
         this.online.refreshAvailability().catch(() => {})
       }
@@ -36,6 +37,7 @@ export class DesktopCommands {
   /**
    * 构建固定命令表，后台长任务走统一调度，其余命令返回各自的业务结果。
    * 适配层负责参数收敛，实际索引修改仍由应用服务和仓储完成；即时播放状态仅用于系统菜单。
+   * 目录查询只允许固定平台与结构化输入，按编号取消不影响正在播放的音频。
    */
   entries() {
     const { library, online, remote, accounts } = this
@@ -65,6 +67,7 @@ export class DesktopCommands {
       "library:reveal": id => this.reveal(id),
       "library:open-source": id => this.openSource(id),
       "online:search": input => online.search(input),
+      "online:search-cancel": id => online.catalogue.cancel(id),
       "online:recommendations": input => online.recommendations(input),
       "online:theme": input => online.themes.read(input),
       "online:theme-cancel": id => {

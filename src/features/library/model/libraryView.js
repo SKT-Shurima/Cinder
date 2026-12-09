@@ -2,7 +2,7 @@ import { isTrackEnabled } from "./libraryVisibility.js"
 import { musicThemes } from "#shared/musicThemes"
 
 /**
- * 按当前集合、来源开关和列表筛选派生歌曲，供全部音乐、歌单、收藏、历史和搜索统一使用。
+ * 按当前集合、来源开关和封面筛选派生歌曲，供全部音乐、歌单、收藏、历史和搜索统一使用。
  * 歌单与收藏保留用户原顺序；排序时复制结果，不修改曲库快照或正在播放的队列。
  * 在线歌手详情未就绪时返回空集合，不用其他歌手或上次请求的数据填充当前页面。
  */
@@ -13,7 +13,6 @@ export function selectLibraryTracks({
   popularArtists,
   tracksById,
   musicSearch,
-  trackSearch = "",
   onlyMissing = false,
   sort = "default",
 }) {
@@ -44,11 +43,6 @@ export function selectLibraryTracks({
       tracks = library.tracks
   }
   let result = tracks.filter(track => isTrackEnabled(track, library.settings))
-  if (trackSearch) {
-    result = result.filter(track =>
-      `${track.title} ${track.artist} ${track.album} ${track.filename}`.toLocaleLowerCase().includes(trackSearch),
-    )
-  }
   if (onlyMissing) {
     result = result.filter(track => !track.cover)
   }
@@ -79,7 +73,11 @@ export function getLibraryPagePresentation({ page, selectedId, selected, selecte
   if (page === "search") {
     pageTitle = `搜索“${query}”`
   }
-  const summaries = { favorites: "把心动的旋律，收藏在这里", recent: "那些陪过你的旋律" }
+  const summaries = {
+    favorites: "把心动的旋律，收藏在这里",
+    recent: "那些陪过你的旋律",
+    search: "本地、远程与在线音乐，一次找到",
+  }
   const pageSummary =
     page === "artist"
       ? `${popularArtists.source} · 热门作品`

@@ -14,6 +14,7 @@ import { desktopShortcuts } from "@/shared/desktop/shortcuts.js"
  * 点击外部或按 Escape 收起候选；使用稳定的列表标识让读屏软件跟随当前选择。
  * 本地、平台与音乐服务器封面共用安全协议入口，不在页面中拼接带账号的网络地址。
  * 搜索快捷键提示与运行平台一致，macOS 使用 Command，Windows 使用 Ctrl。
+ * 完整搜索页直接更新下方列表，不再叠加一份建议；回车不会选择隐藏的候选。
  */
 function LibrarySearch({
   query,
@@ -27,6 +28,7 @@ function LibrarySearch({
   onSearch,
   onTrack,
   onPlaylist,
+  resultsVisible = false,
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
@@ -58,7 +60,7 @@ function LibrarySearch({
     return [...songs, ...folders]
   }, [tracks, playlists, query, composing])
   const visibleResults = results
-  const expanded = open && Boolean(query.trim())
+  const expanded = open && Boolean(query.trim()) && !resultsVisible
   useEffect(() => {
     const outside = event => {
       if (!root.current?.contains(event.target)) {
@@ -68,7 +70,7 @@ function LibrarySearch({
     document.addEventListener("pointerdown", outside)
     return () => document.removeEventListener("pointerdown", outside)
   }, [])
-  useEffect(() => setActive(-1), [query, tracks])
+  useEffect(() => setActive(-1), [query, tracks, resultsVisible])
 
   /**
    * 提交明确选择的歌曲或歌单，再关闭下拉结果，避免播放后残留遮挡。
@@ -98,6 +100,13 @@ function LibrarySearch({
       setOpen(false)
       setActive(-1)
       event.stopPropagation()
+      return
+    }
+    if (resultsVisible) {
+      if (event.key === "Enter") {
+        event.preventDefault()
+        select(null)
+      }
       return
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

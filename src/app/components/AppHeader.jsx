@@ -5,7 +5,7 @@ import LibrarySearch from "@/features/library/components/LibrarySearch.jsx"
 
 /**
  * 展示当前页位置、统一搜索与外观入口，搜索和导航动作由应用层注入。
- * 在线页保留独立标题，收起详情前的原页面仍由导航模型持有，不重新创建播放器。
+ * 所有页面复用同一搜索框，收起详情前的原页面仍由导航模型持有，不重新创建播放器。
  */
 export default function AppHeader({
   page,
@@ -35,12 +35,10 @@ export default function AppHeader({
                 ? "设置"
                 : page === "remote"
                   ? "远程音乐库"
-                  : page === "online"
-                    ? "在线音乐"
-                    : pageTitle}
+                  : pageTitle}
         </span>
       </div>
-      <>{page === "online" ? <span className="online-top-label">ONLINE LIBRARY</span> : <LibrarySearch {...search} />}</>
+      <LibrarySearch {...search} resultsVisible={page === "search" && !detailOpen} />
       <div className="top-actions">
         <IconButton
           icon={resolvedTheme === "dark" ? Sun : Moon}

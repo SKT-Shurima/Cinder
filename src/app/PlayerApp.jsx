@@ -24,6 +24,7 @@ import useSettings from "@/features/settings/hooks/useSettings.js"
 import useAppearance from "@/features/settings/hooks/useAppearance.js"
 import NowPlayingPanel from "@/features/playback/components/NowPlayingPanel.jsx"
 import PlayerBar from "@/features/playback/components/PlayerBar.jsx"
+import ActionHints from "@/shared/ui/ActionHints.jsx"
 import "@/styles/index.css"
 import "@/features/library/library.css"
 import "@/features/accounts/accounts.css"
@@ -31,6 +32,7 @@ import "@/features/accounts/accounts.css"
 /**
  * 组合当前工作区的数据模型和功能视图，对公共错误使用统一的短时消息提示。
  * 所有 Hook 无条件装配；曲库读取完成后才挂载媒体元素，初始会话保持暂停。
+ * 悬停提示独立装配，只读取既有动作名称，不参与音频、曲库或账号状态更新。
  */
 export default function PlayerApp() {
   const [toast, setToast] = useState("")
@@ -52,7 +54,7 @@ export default function PlayerApp() {
   const store = useLibrarySnapshot(api, report)
   const { library, setLibrary, status, initialized, initialSnapshot, refresh } = store
   const busy = status.phase !== "idle"
-  const navigation = useAppNavigation({ api, busy, onlineEnabled: library?.settings.musicSources?.online !== false })
+  const navigation = useAppNavigation({ api, busy })
   const catalog = useLibraryView({ api, library, navigation })
   const settings = useSettings({ api, setLibrary, onError: report })
   const resolvedTheme = useAppearance(library?.settings)
@@ -138,6 +140,7 @@ export default function PlayerApp() {
 
   return (
     <div className="app-shell">
+      <ActionHints />
       <audio ref={player.deckA} crossOrigin="anonymous" preload="metadata" />
       <audio ref={player.deckB} crossOrigin="anonymous" preload="metadata" />
       <LibrarySidebar
@@ -149,7 +152,6 @@ export default function PlayerApp() {
         busy={busy}
         artists={artists.length}
         onNavigate={navigate}
-        onOnline={navigation.openOnlineLibrary}
         onRemote={navigation.openRemoteLibrary}
         onAdd={userPlaylists.open}
         onMissing={() => {

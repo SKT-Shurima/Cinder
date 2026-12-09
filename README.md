@@ -154,4 +154,9 @@ Cinder 是由 SKT-Shurima 维护的个人开源学习项目，面向希望集中
 
 允许使用、复制、修改和再分发，包括商业用途；须保留版权及许可声明。软件按“现状”提供，不作保证。第三方依赖、音乐、歌词、封面及商标继续适用各自的权利与许可。
 
+- **公开版范围**：在线平台接入只使用官方目录与播放授权接口，不提供第三方解锁或解析回退。在线音频请求须通过当前平台会话核验，会员、地区和版权限制按平台响应处理；仓库不提供歌曲音频文件。目录中能搜到一首歌不代表当前会话有权播放。
+- **musicdl 边界**：个人本机试验过的 musicdl、Python 桥接及第三方解析链不包含在本次公开源码和安装包中，也不由 MIT 授予使用权。若另行使用 [musicdl](https://github.com/CharlesPikachu/musicdl)，须遵守其 [PolyForm Noncommercial 1.0.0 许可证](https://github.com/CharlesPikachu/musicdl/blob/e204b2e2c3592d577b8e8443a407a2819dc07882/LICENSE)；该软件许可不授予音乐内容或第三方服务的访问、使用和分发权利。
+- **项目素材**：应用 Logo 和 50 张主题封面由项目作者自行制作或生成；README 使用 Cinder Demo 演示曲目截图。外部平台返回的歌曲、歌词、专辑封面及商标不属于本项目 MIT 许可范围，使用者须具备相应使用权限。
+- **第三方软件**：React、Lucide、Electron / Chromium 等继续适用各自许可证；安装包保留依赖随附的许可证文件。Cinder 的 MIT 声明不替代这些许可。
+
 <p align="center"><strong>Cinder · 让音乐回到生活里。</strong></p>

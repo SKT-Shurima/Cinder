@@ -2,12 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 /**
  * 管理当前页面、筛选和全局弹层的可见状态，不保存歌曲、音频节点或服务器数据。
- * 普通导航清理列表筛选但保留播放；来源关闭时退出对应在线页，设置和服务器入口负责恢复滚动位置。
+ * 普通导航清理列表筛选但保留播放，所有来源共用顶部搜索；设置和服务器入口负责恢复滚动位置。
  */
-export default function useAppNavigation({ api, busy, onlineEnabled }) {
+export default function useAppNavigation({ api, busy }) {
   const [page, setPage] = useState("home")
   const [settingsTab, setSettingsTab] = useState("appearance")
-  const [onlineProvider, setOnlineProvider] = useState(null)
   const [loginProvider, setLoginProvider] = useState(null)
   const [remoteAddRequested, setRemoteAddRequested] = useState(false)
   const [nowOpen, setNowOpen] = useState(false)
@@ -15,7 +14,6 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
   const [artistLayoutSeed, setArtistLayoutSeed] = useState(() => Date.now())
   const [query, setQuery] = useState("")
   const [searchComposing, setSearchComposing] = useState(false)
-  const [songQuery, setSongQuery] = useState("")
   const [queueOpen, setQueueOpen] = useState(false)
   const [soundOpen, setSoundOpen] = useState(false)
   const [sort, setSort] = useState("default")
@@ -23,15 +21,21 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
   const mainContent = useRef(null)
 
   /**
+   * 更新唯一搜索框的输入，清空完整搜索页时回到全部音乐。
+   * 普通浏览页只更新建议，不因为输入过程跳走或改变当前播放。
+   */
+  const changeQuery = useCallback(value => {
+    setQuery(value)
+    if (!value.trim()) {
+      setPage(current => (current === "search" ? "songs" : current))
+    }
+  }, [])
+
+  /**
    * 收起账号认证并释放其视图，稳定回调避免重复绑定主进程的关闭通知。
    */
   const closeAccountDialog = useCallback(() => setLoginProvider(null), [])
   useEffect(() => api.onOnlineLoginDismiss(closeAccountDialog), [api, closeAccountDialog])
-  useEffect(() => {
-    if (page === "online" && !onlineEnabled) {
-      setPage("home")
-    }
-  }, [page, onlineEnabled])
 
   /**
    * 切换浏览集合并重置集合内筛选，详情和音效收起后仍保持原来的音频与队列。
@@ -42,7 +46,6 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
     setSoundOpen(false)
     setPage(nextPage)
     setSelectedId(id)
-    setSongQuery("")
     setOnlyMissing(false)
     setSort("default")
     if (nextPage !== "search") {
@@ -67,16 +70,14 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
   )
 
   /**
-   * 从来源或侧栏进入在线搜索，清理全局搜索并收起互斥浮层，保留现有播放队列。
+   * 从首页或来源设置进入全部音乐，并聚焦唯一的顶部搜索框。
+   * 不按来源建立独立搜索页面，也不改变当前播放队列。
    */
-  const openOnlineLibrary = useCallback((provider = null) => {
-    setNowOpen(false)
-    setSoundOpen(false)
+  const openMusicLibrary = useCallback(() => {
+    navigate("songs")
     setQueueOpen(false)
-    setOnlineProvider(provider)
-    setPage("online")
-    setQuery("")
-  }, [])
+    requestAnimationFrame(() => document.querySelector("#global-search")?.focus())
+  }, [navigate])
 
   /**
    * 从未配置或失败的在线页面进入来源设置，便于调整平台开关或关联账号。
@@ -93,8 +94,9 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
   const searchAll = useCallback(value => {
     setQuery(value)
     setNowOpen(false)
-    setPage("search")
-    setSongQuery("")
+    setPage(value.trim() ? "search" : "songs")
+    setOnlyMissing(false)
+    setSort("default")
   }, [])
 
   /**
@@ -126,22 +128,19 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
     page,
     selectedId,
     settingsTab,
-    onlineProvider,
     loginProvider,
     remoteAddRequested,
     nowOpen,
     artistLayoutSeed,
     query,
     searchComposing,
-    songQuery,
     queueOpen,
     soundOpen,
     sort,
     onlyMissing,
     mainContent,
-    setQuery,
+    setQuery: changeQuery,
     setSearchComposing,
-    setSongQuery,
     setSort,
     setOnlyMissing,
     setNowOpen,
@@ -151,7 +150,7 @@ export default function useAppNavigation({ api, busy, onlineEnabled }) {
     navigate,
     closeAccountDialog,
     openRemoteLibrary,
-    openOnlineLibrary,
+    openMusicLibrary,
     configureOnlineLibrary,
     searchAll,
     openSettingsFromMenu,

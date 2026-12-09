@@ -19,10 +19,14 @@ export function musicSource(track) {
 /**
  * 用通用音频图形区分在线来源，替代第三方平台的商标图片。
  * 图形仅作装饰，由相邻的平台名或外层来源标签提供可访问名称，不暗示官方合作。
+ * 悬停时复用平台名称作说明，紧凑列表中的图形也能辨认具体来源。
  */
 export function ProviderIcon({ id }) {
   return (
-    <span className={`provider-icon provider-${id}`}>
+    <span
+      className={`provider-icon provider-${id}`}
+      title={musicProviders.find(provider => provider.id === id)?.name || "在线音乐"}
+    >
       <svg
         className="provider-glyph"
         width="24"

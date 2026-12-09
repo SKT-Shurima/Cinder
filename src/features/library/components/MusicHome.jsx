@@ -7,7 +7,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Cloud,
+  Search,
   Disc3,
   FolderPlus,
   ListMusic,
@@ -230,7 +230,7 @@ function MusicHome({
   onCreatePlaylist,
   Cover,
   sourceModes,
-  onOnline,
+  onSearch,
 }) {
   const history = useRef(readRecommendationHistory())
   const preparing = useRef(false)
@@ -373,12 +373,10 @@ function MusicHome({
           <h1>今天，听点喜欢的。</h1>
         </div>
         <div className="section-title-actions">
-          {sourceModes?.online && (
-            <button className="outline-button" onClick={() => onOnline()}>
-              <Cloud size={16} />
-              在线音乐
-            </button>
-          )}
+          <button className="outline-button" onClick={onSearch}>
+            <Search size={16} />
+            搜索音乐
+          </button>
           {sourceModes?.local !== false && (
             <button className="outline-button" disabled={busy} onClick={onAddLocal}>
               <FolderPlus size={16} />

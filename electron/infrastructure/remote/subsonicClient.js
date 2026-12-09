@@ -136,7 +136,7 @@ export class SubsonicClient {
     }
     try {
       const requestHeaders = new Headers(headers)
-      requestHeaders.set("User-Agent", "cinder/0.1.0")
+      requestHeaders.set("User-Agent", "cinder/0.2.0")
       const response = await this.fetcher(this.address(endpoint, parameters), {
         headers: requestHeaders,
         signal: controller.signal,

@@ -16,6 +16,7 @@ import { homeRecommendationQuery } from "#shared/musicThemes"
 import { recommendationKey, recommendationWindow, selectRecommendations } from "#shared/recommendationRules"
 import { PlatformRequestGate } from "./platformRequestGate.js"
 import { OnlineRequestError } from "./onlineRequestError.js"
+import { CatalogueSearch } from "./catalogueSearch.js"
 
 /**
  * 将平台返回的展示文字去除搜索高亮标记，避免将 HTML 带入歌名、歌手与收藏元数据。
@@ -61,17 +62,20 @@ export class OnlineMusic {
   /**
    * 接收统一音乐库及账号读取器，测试可以注入请求器而不触碰真实账号与网络。
    * 账号信息仅在请求相同平台接口时使用，不进入快照、歌曲记录或音频 CDN 请求。
-   * 各平台搜索和曲库展示共用播放可用性检查，每分钟复核已保存在线记录，不改写原索引。
+   * 目录结果只提供可见元数据，播放时始终核验官方当前会话，不调用第三方解析服务。
    */
-  constructor(library, { fetcher = fetch, authFor = async () => ({}) } = {}) {
+  constructor(library, { fetcher = fetch, authFor = async () => ({}), searchProgress = () => {} } = {}) {
     this.guid = String(randomInt(1000000000, 9999999999))
     this.library = library
     this.fetcher = fetcher
     this.authFor = authFor
     this.results = new Map()
     this.coverPending = new Map()
-    this.searchCache = new Map()
-    this.searchPending = new Map()
+    this.catalogue = new CatalogueSearch({
+      dataDirectory: library.dataDir,
+      notify: searchProgress,
+      query: (provider, keyword, page, signal) => this.searchCandidates(provider, keyword, page, signal),
+    })
     this.artists = new PopularArtistCatalog(this, onlineAddress)
     this.themes = new ThemeMusicCatalog(this)
     this.requestGate = new PlatformRequestGate()
@@ -100,8 +104,10 @@ export class OnlineMusic {
         }),
       ]),
     )
-    this.library.onlineVisibility = track => this.availability.get(track.provider)?.visible(track.id) === true
-    this.library.onlineAvailability = () => Object.assign({}, ...[...this.availability.values()].map(service => service.hidden()))
+    this.library.onlineVisibility = track =>
+      this.catalogue.has(track.id) || this.availability.get(track.provider)?.visible(track.id) === true
+    this.library.onlineAvailability = () =>
+      Object.assign({}, ...[...this.availability.values()].map(service => service.hidden()), this.catalogue.availability())
     this.availabilityTimer = setInterval(() => this.refreshAvailability().catch(() => {}), 60000)
     this.availabilityTimer.unref?.()
   }
@@ -250,8 +256,8 @@ export class OnlineMusic {
   }
 
   /**
-   * 搜索单一平台或并行搜索已启用的平台，同词同页请求合并并短期复用。
-   * 每家最多二十条；缓存隔离平台开关，账号会话变化时由主进程主动清除。
+   * 从已启用平台的官方接口查询歌曲目录，不等待整批音频检查。
+   * 每家每页最多二十条，改词可取消；播放前必须另行取得当前会话的官方授权。
    */
   async search(input) {
     if (!normalizeMusicSources(this.library.state.settings.musicSources).online) {
@@ -266,99 +272,65 @@ export class OnlineMusic {
       input?.provider === "all"
         ? musicProviders.filter(item => normalizeMusicProviders(this.library.state.settings.musicProviders)[item.id])
         : [this.provider(input?.provider)]
-    const accountKey = await Promise.all(
-      providers.map(async provider => [provider.id, (await this.availability.get(provider.id).context()).key]),
-    )
-    const key = JSON.stringify([keyword.toLocaleLowerCase(), page, providers.map(item => item.id), accountKey])
-    const cached = this.searchCache.get(key)
-    if (cached?.until > Date.now()) {
-      const tracks = await this.playableTracks(cached.value.tracks)
-      this.remember(tracks)
-      return { ...cached.value, tracks }
-    }
-    if (this.searchPending.has(key)) {
-      return this.searchPending.get(key)
-    }
-    const task = this.searchFresh(keyword, page, providers)
-      .then(value => {
-        this.searchCache.set(key, { value, until: Date.now() + 60000 })
-        while (this.searchCache.size > 30) {
-          this.searchCache.delete(this.searchCache.keys().next().value)
-        }
-        return value
-      })
-      .finally(() => this.searchPending.delete(key))
-    this.searchPending.set(key, task)
-    return task
-  }
-
-  /**
-   * 从已启用的平台并行读取真实搜索资源，单个平台失败只生成该来源的提示。
-   * 缓存和请求合并由外层负责，结果写入受限索引后才能被封面和音频协议使用。
-   * 结果经过当前账号授权和音频头检查，只返回本次已经验证可播放的歌曲。
-   */
-  async searchFresh(keyword, page, providers) {
-    const settled = await Promise.allSettled(
-      providers.map(async ({ id }) => {
-        let songs
-        if (id === "netease") {
-          const data = await this.json(id, "https://music.163.com/api/search/get/web", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({ s: keyword, type: "1", offset: String((page - 1) * 20), limit: "20" }),
-          })
-          if (data.code !== 200) {
-            throw new Error("网易云暂未接受搜索")
-          }
-          songs = data.result?.songs || []
-          if (songs.length) {
-            try {
-              const detail = await this.json(
-                id,
-                `https://music.163.com/api/song/detail/?ids=${encodeURIComponent(JSON.stringify(songs.map(song => song.id)))}`,
-              )
-              const pictures = new Map((detail.songs || []).map(song => [song.id, song.album?.picUrl]))
-              songs = songs.map(song => ({ ...song, album: { ...song.album, picUrl: pictures.get(song.id) } }))
-            } catch {}
-          }
-        } else if (id === "qq") {
-          const data = await this.json(
-            id,
-            `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?${new URLSearchParams({ w: keyword, format: "json", p: String(page), n: "20" })}`,
-          )
-          if (data.code) {
-            throw new Error("QQ 音乐暂未接受搜索")
-          }
-          songs = data.data?.song?.list || []
-        } else {
-          throw new Error("不支持的音乐平台")
-        }
-        return this.playableTracks(
-          songs
-            .slice(0, 20)
-            .map(song => this.normalize(id, song))
-            .filter(Boolean),
-        )
-      }),
-    )
-    const tracks = []
-    const errors = []
-    settled.forEach((result, index) => {
-      if (result.status === "fulfilled") {
-        tracks.push(...result.value)
-      } else {
-        errors.push({ provider: providers[index].id, message: `${providers[index].name}暂时无法搜索，请稍后重试。` })
-      }
+    return this.catalogue.search({
+      keyword,
+      providers: providers.map(item => item.id),
+      page,
+      ...(input.requestId ? { requestId: input.requestId } : {}),
+      onTracks: tracks => this.remember(tracks),
     })
-    if (!tracks.length && errors.length === providers.length && providers.length) {
-      throw new Error(errors.map(item => item.message).join(" "))
-    }
-    this.remember(tracks)
-    return { tracks, errors, page }
   }
 
   /**
-   * 为新鲜结果和缓存命中重新登记受限资源索引，使返回的歌曲可继续读取封面与入队。
+   * 查询平台歌曲目录，供统一搜索分批展示，音频授权在所选歌曲播放时另行检查。
+   * 此阶段不查询音频、不等待逐首音质检查；取消信号传递至全部目录请求。
+   * 封面详情属于可选补充，最多等待一秒，不拖住已经取得的歌曲列表。
+   */
+  async searchCandidates(id, keyword, page, signal) {
+    let songs
+    if (id === "netease") {
+      const data = await this.json(id, "https://music.163.com/api/search/get/web", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ s: keyword, type: "1", offset: String((page - 1) * 20), limit: "20" }),
+        signal,
+      })
+      if (data.code !== 200) {
+        throw new Error("网易云暂未接受搜索")
+      }
+      songs = data.result?.songs || []
+      if (songs.length) {
+        try {
+          const detail = await this.json(
+            id,
+            `https://music.163.com/api/song/detail/?ids=${encodeURIComponent(JSON.stringify(songs.map(song => song.id)))}`,
+            { signal: AbortSignal.any([AbortSignal.timeout(1000), ...(signal ? [signal] : [])]) },
+          )
+          const pictures = new Map((detail.songs || []).map(song => [song.id, song.album?.picUrl]))
+          songs = songs.map(song => ({ ...song, album: { ...song.album, picUrl: pictures.get(song.id) } }))
+        } catch {}
+      }
+    } else if (id === "qq") {
+      const data = await this.json(
+        id,
+        `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?${new URLSearchParams({ w: keyword, format: "json", p: String(page), n: "20" })}`,
+        { signal },
+      )
+      if (data.code) {
+        throw new Error("QQ 音乐暂未接受搜索")
+      }
+      songs = data.data?.song?.list || []
+    } else {
+      throw new Error("不支持的音乐平台")
+    }
+    return songs
+      .slice(0, 20)
+      .map(song => this.normalize(id, song))
+      .filter(Boolean)
+  }
+
+  /**
+   * 为目录结果登记受限资源索引，使返回的歌曲可继续读取封面与入队。
    * 按访问顺序保留最多一千五百首，短期重复搜索不会引用已淘汰的元数据。
    */
   remember(tracks) {
@@ -446,7 +418,9 @@ export class OnlineMusic {
         .filter(([id]) => enabled[id])
         .map(async ([id, service]) => {
           await service.context()
-          const tracks = (this.library.state.onlineTracks || []).filter(track => track.provider === id)
+          const tracks = (this.library.state.onlineTracks || []).filter(
+            track => track.provider === id && !this.catalogue.has(track.id),
+          )
           for (let start = 0; start < tracks.length; start += 20) {
             await service.filter(tracks.slice(start, start + 20))
           }
@@ -483,6 +457,7 @@ export class OnlineMusic {
   /**
    * 验证最多一百首混合队列，只把其中的在线歌曲加入持久索引。
    * 本地与远程标识必须已入库且启用，在线标识必须已搜索；全量验证通过后再保存。
+   * 目录身份在保存曲库前提交，短期播放地址不写入任一持久文件。
    */
   async add(ids) {
     if (!Array.isArray(ids) || ids.length > 100) {
@@ -505,6 +480,7 @@ export class OnlineMusic {
         saved.set(track.id, { ...track, addedAt: Date.now() })
       }
     }
+    await this.catalogue.save(tracks.map(track => track.id))
     this.library.state.onlineTracks = [...saved.values()]
     await this.library.save()
     return { library: this.library.snapshot(), ids: tracks.map(track => track.id) }
@@ -513,17 +489,20 @@ export class OnlineMusic {
   /**
    * 解析短期播放地址并合并同一首歌曲的并发准备，超时与权限错误保留为明确业务反馈。
    * 播放链接只在内存保留两分钟；请求失败不缓存，不替换为其他平台的不同录音。
+   * 所有歌曲都只能使用官方当前会话核验通过的地址，目录可见性不能绕过授权。
    */
   async resolve(track) {
     this.provider(track.provider)
-    return this.availability.get(track.provider).resolve(track)
+    return onlineAddress(track.provider, await this.availability.get(track.provider).resolve(track))
   }
 
   /**
    * 代理音频响应头和流，保留 Range、取消及 CORS，使在线歌曲复用现有音效与频谱。
    * 只对等待响应头设置超时，音频流不会在十秒后被截断；最多跟随五次官方 CDN 跳转。
+   * 只接收官方授权服务的地址并校验 CDN；账号 Cookie 不会转发到音频服务器。
    */
   async media(track, request) {
+    this.provider(track.provider)
     const service = this.availability.get(track.provider)
     const context = service ? await service.context() : null
     try {
@@ -660,11 +639,11 @@ export class OnlineMusic {
   close() {
     clearInterval(this.availabilityTimer)
     this.themes.close()
+    this.catalogue.close()
     this.requestGate.close()
     for (const service of this.availability.values()) {
       service.close()
     }
     this.results.clear()
-    this.searchCache.clear()
   }
 }

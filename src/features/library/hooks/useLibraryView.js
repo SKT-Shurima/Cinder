@@ -10,7 +10,7 @@ import usePopularArtists from "./usePopularArtists.js"
  * 不修改导航或播放器；筛选与排序只影响浏览结果，后台快照仍保留完整的来源、收藏与歌单。
  */
 export default function useLibraryView({ api, library, navigation }) {
-  const { page, selectedId, query, searchComposing, songQuery, onlyMissing, sort } = navigation
+  const { page, selectedId, query, searchComposing, onlyMissing, sort } = navigation
   const tracksById = useMemo(() => new Map((library?.tracks || []).map(track => [track.id, track])), [library?.tracks])
   const sourceModes = useMemo(() => normalizeMusicSources(library?.settings.musicSources), [library?.settings.musicSources])
   const visibleLibrary = useMemo(() => filterMusicLibrary(library), [library])
@@ -25,10 +25,8 @@ export default function useLibraryView({ api, library, navigation }) {
   const artists = popularArtists.artists
   const selectedArtist = artists.find(artist => artist.id === selectedId)
   const favorites = library?.favorites || []
-  const trackSearch = (page === "search" ? songQuery : `${query} ${songQuery}`).trim().toLocaleLowerCase()
   const viewTracks = useMemo(
-    () =>
-      selectLibraryTracks({ library, page, selected, popularArtists, tracksById, musicSearch, trackSearch, onlyMissing, sort }),
+    () => selectLibraryTracks({ library, page, selected, popularArtists, tracksById, musicSearch, onlyMissing, sort }),
     [
       library,
       page,
@@ -37,7 +35,6 @@ export default function useLibraryView({ api, library, navigation }) {
       popularArtists.error,
       popularArtists.detail,
       tracksById,
-      trackSearch,
       onlyMissing,
       sort,
       musicSearch.tracks,
@@ -55,7 +52,6 @@ export default function useLibraryView({ api, library, navigation }) {
     selectedArtist,
     favorites,
     viewTracks,
-    trackSearch,
     isSongPage: ["songs", "playlist", "artist", "favorites", "recent", "search"].includes(page),
     ...presentation,
   }

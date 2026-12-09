@@ -50,6 +50,7 @@ export class OnlineLyrics {
   /**
    * 读取固定来源的 JSON，逐块限制响应大小并遵守服务器限流时间。
    * 不重试限流请求，异常交给上层转成非阻塞歌词提示；响应地址不能由渲染进程指定。
+   * 默认请求标识随应用发布版本更新，便于来源服务区分客户端版本。
    */
   async json(url, options = {}) {
     const host = new URL(url).hostname
@@ -63,7 +64,7 @@ export class OnlineLyrics {
     const response = await this.fetcher(url, {
       ...request,
       signal: AbortSignal.timeout(Math.max(1, Math.min(6500, deadline - Date.now()))),
-      headers: { "User-Agent": "cinder/0.1.0 (personal desktop music player)", ...options.headers },
+      headers: { "User-Agent": "cinder/0.2.0 (personal desktop music player)", ...options.headers },
     })
     if (response.status === 404) {
       return null

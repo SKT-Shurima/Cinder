@@ -1,10 +1,10 @@
 import React from "react"
+import { LoaderCircle, Search } from "lucide-react"
 import MusicHome from "@/features/library/components/MusicHome.jsx"
 import ThemeMusicPage from "@/features/library/components/ThemeMusicPage.jsx"
 import ArtistLibrary from "@/features/library/components/ArtistLibrary.jsx"
 import LibraryCollection from "@/features/library/components/LibraryCollection.jsx"
 import ArtistTracksStatus from "@/features/library/components/ArtistTracksStatus.jsx"
-import OnlineLibrary from "@/features/accounts/components/OnlineLibrary.jsx"
 import RemoteLibrary from "@/features/remote/components/RemoteLibrary.jsx"
 import SettingsPage from "@/features/settings/components/SettingsPage.jsx"
 import Cover from "@/shared/ui/CoverArt.jsx"
@@ -12,6 +12,7 @@ import Cover from "@/shared/ui/CoverArt.jsx"
 /**
  * 按导航状态装配音乐、主题、账号和设置页面，不管理音频或保存业务状态。
  * 详情展开时保留原页面并暂停交互，用户返回后继续沿用筛选和滚动位置。
+ * 全部音乐与搜索共用歌曲表格，顶部统一搜索负责各来源的查询、取消和后续批次。
  */
 export default function PlayerRoutes({
   api,
@@ -32,21 +33,18 @@ export default function PlayerRoutes({
     page,
     selectedId,
     query,
-    songQuery,
     sort,
     onlyMissing,
     mainContent,
     remoteAddRequested,
-    onlineProvider,
     settingsTab,
     artistLayoutSeed,
     navigate,
-    openOnlineLibrary,
+    openMusicLibrary,
     openRemoteLibrary,
     configureOnlineLibrary,
     shuffleArtists,
     selectSettingsTab,
-    setSongQuery,
     setOnlyMissing,
     setSort,
     setLoginProvider,
@@ -62,28 +60,17 @@ export default function PlayerRoutes({
     viewTracks,
     favorites,
     musicSearch,
-    trackSearch,
     isSongPage,
   } = catalog
-  const {
-    currentId,
-    playing,
-    sound,
-    playDiscovered,
-    startOnlinePlayback,
-    appendOnlineQueue,
-    toggle,
-    setMode,
-    previewSound,
-    commitSound,
-  } = player
+  const { currentId, playing, preparingId, sound, playDiscovered, appendQueue, toggle, setMode, previewSound, commitSound } =
+    player
   const { openCover } = artwork
   const { updateSettings, previewAppearance } = settings
   const { action, favorite, addLocalMusic, scanLocalMusic, openArtist } = actions
   return (
     <main
       ref={mainContent}
-      className={`main-content ${isSongPage ? "song-page" : ""} ${page === "online" ? "online-page" : ""} ${["themes", "theme"].includes(page) ? "theme-page" : ""}`}
+      className={`main-content ${isSongPage ? "song-page" : ""} ${["themes", "theme"].includes(page) ? "theme-page" : ""}`}
       inert={detailOpen}
       aria-hidden={detailOpen}
     >
@@ -92,7 +79,7 @@ export default function PlayerRoutes({
           api={api}
           library={visibleLibrary}
           sourceModes={sourceModes}
-          onOnline={openOnlineLibrary}
+          onSearch={openMusicLibrary}
           currentId={currentId}
           playing={playing}
           busy={busy}
@@ -123,11 +110,13 @@ export default function PlayerRoutes({
           table={{
             currentId,
             playing,
+            preparingId,
             favorites,
             onFavorite: favorite,
             onPlaylist: userPlaylists.open,
             onCover: openCover,
             onReveal: id => action(() => api.reveal(id)),
+            onQueue: appendQueue,
           }}
         />
       )}
@@ -148,8 +137,8 @@ export default function PlayerRoutes({
           summary={pageSummary}
           collection={page === "artist" ? selectedArtist : selected}
           tracks={viewTracks}
-          filters={{ missing: onlyMissing, sort, query: songQuery }}
-          onFilter={(field, value) => ({ missing: setOnlyMissing, sort: setSort, query: setSongQuery })[field](value)}
+          filters={{ missing: onlyMissing, sort }}
+          onFilter={(field, value) => ({ missing: setOnlyMissing, sort: setSort })[field](value)}
           onArtists={() => navigate("artists")}
           onPlay={playDiscovered}
           onShuffle={ids => {
@@ -161,14 +150,16 @@ export default function PlayerRoutes({
           table={{
             currentId,
             playing,
+            preparingId,
             favorites,
             onFavorite: favorite,
             onPlaylist: userPlaylists.open,
             onCover: openCover,
             onReveal: id => action(() => api.reveal(id)),
+            onQueue: appendQueue,
             onRemoveFromPlaylist:
               page === "playlist" && selected?.kind === "user" ? id => userPlaylists.removeTrack(selected.id, id) : undefined,
-            resetKey: `${page}:${selectedId}:${query}:${trackSearch}:${onlyMissing}:${sort}`,
+            resetKey: `${page}:${selectedId}:${query}:${onlyMissing}:${sort}`,
           }}
           contentState={
             page === "artist" &&
@@ -186,37 +177,39 @@ export default function PlayerRoutes({
             ) : null
           }
           searchStatus={
-            page === "search" && (
+            ["songs", "search"].includes(page) && (
               <div className="unified-search-status" role="status">
-                <span>全部来源 · {musicSearch.tracks.length} 首匹配</span>
-                <span>
-                  {musicSearch.loading
-                    ? "正在补充在线结果"
-                    : musicSearch.errors.length
-                      ? "部分在线平台暂不可用"
-                      : "本地与远程匹配已索引的音乐"}
+                <span className="unified-search-message">
+                  {page === "search" && musicSearch.loading ? <LoaderCircle className="spin" size={14} /> : <Search size={14} />}
+                  {page === "search"
+                    ? `全部来源 · ${musicSearch.tracks.length} 首匹配`
+                    : "在顶部搜索歌曲、歌手或专辑，一起查找所有来源"}
+                  {page === "search" && musicSearch.loading && <small>正在补充结果…</small>}
+                  {page === "search" && musicSearch.errors.length > 0 && <small>部分来源暂不可用，已有结果仍可播放</small>}
                 </span>
+                <div className="unified-search-actions">
+                  {page === "search" && musicSearch.loading && (
+                    <button className="text-button" onClick={musicSearch.cancel}>
+                      停止搜索
+                    </button>
+                  )}
+                  {page === "search" && !musicSearch.loading && musicSearch.errors.length > 0 && (
+                    <button className="text-button" onClick={musicSearch.retry}>
+                      重试
+                    </button>
+                  )}
+                  {page === "search" && !musicSearch.loading && musicSearch.hasMore && (
+                    <button className="text-button" onClick={musicSearch.more}>
+                      加载更多
+                    </button>
+                  )}
+                  <button className="text-button" onClick={configureOnlineLibrary}>
+                    音乐来源
+                  </button>
+                </div>
               </div>
             )
           }
-        />
-      )}
-
-      {page === "online" && sourceModes.online && (
-        <OnlineLibrary
-          onLogin={setLoginProvider}
-          api={api}
-          settings={library.settings}
-          availability={library.onlineAvailability}
-          initialProvider={onlineProvider}
-          onConfigure={configureOnlineLibrary}
-          onPlay={startOnlinePlayback}
-          onQueue={appendOnlineQueue}
-          onPlaylist={userPlaylists.open}
-          currentId={currentId}
-          playing={playing}
-          onToggle={toggle}
-          Cover={Cover}
         />
       )}
 
@@ -247,7 +240,7 @@ export default function PlayerRoutes({
           actions={{
             update: updateSettings,
             preview: previewAppearance,
-            online: openOnlineLibrary,
+            online: openMusicLibrary,
             login: setLoginProvider,
             task: action,
             refresh,

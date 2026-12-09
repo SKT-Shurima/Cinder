@@ -99,17 +99,24 @@ jobs:
             fi
           else
             notes="$RUNNER_TEMP/cinder-release-notes.md"
-            cat > "$notes" <<'NOTES'
-          Cinder 首个公开预览版，采用 MIT License，面向个人曲库整理与桌面开发学习。
-
-          - 本地文件夹、SFTP / SSH、Navidrome / Subsonic 音乐库。
-          - 收藏、自建歌单、50 种主题、播放队列与进度恢复。
-          - 唱机、同步歌词、音浪，以及音效预设、混响和三段均衡。
-          - Apple Silicon Mac、Intel Mac 和 Windows x64 已通过原生 CI 构建及打包应用验证。
-
-          Mac 选择对应芯片的 DMG；Windows 完整解压 ZIP 后运行 Cinder.exe。
-          安装包尚未做官方开发者签名；在线接入与账号会话的现有限制请先阅读 README。
-          NOTES
+            RELEASE_VERSION="$version" node --input-type=module > "$notes" <<'NODE'
+          import fs from "node:fs";
+          /**
+           * 从已签入的更新日志提取当前版本，缺失或空白时停止发布，避免展示其他版本的说明。
+           * 只有三平台构建与冒烟检查均通过后，本步骤才会创建可公开的预览版。
+           */
+          const version = process.env.RELEASE_VERSION;
+          const heading = `## [${version}]`;
+          const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+          const start = lines.findIndex(line => line === heading || line.startsWith(heading + " - "));
+          if (start < 0) { throw new Error("缺少当前版本的更新日志"); }
+          const next = lines.findIndex((line, index) => index > start && /^##\s/.test(line));
+          const body = lines.slice(start + 1, next < 0 ? lines.length : next).join("\n").trim();
+          if (!body) { throw new Error("当前版本的更新日志为空"); }
+          console.log(body);
+          console.log("\nMac 选择对应芯片的 DMG；Windows 完整解压 ZIP 后运行 Cinder.exe。");
+          console.log("安装包尚未做官方开发者签名；在线授权和许可边界请先阅读 README。");
+          NODE
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
               --verify-tag --draft --prerelease --title "Cinder $version · 公开预览版" --notes-file "$notes"
           fi

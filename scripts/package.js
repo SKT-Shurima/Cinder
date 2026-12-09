@@ -1,6 +1,7 @@
 /**
  * 打包 macOS Intel / Apple Silicon 应用与 Windows x64 便携版，并保留对应平台的许可证。
  * 构建、图标和 staging 全部位于项目外；Windows 不执行 macOS 工具，也不写入真实用户数据。
+ * 公开安装包只收录官方接口接入，不包含 Python、第三方解析链或个人曲库。
  */
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -204,6 +205,7 @@ try {
     appVersion: manifest.version,
     ...target,
     electronVersion: manifest.devDependencies.electron,
+    asar: true,
     appCategoryType: "public.app-category.music",
     out: releaseDirectory,
     overwrite: true,

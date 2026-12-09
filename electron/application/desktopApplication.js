@@ -93,6 +93,7 @@ export class DesktopApplication {
   /**
    * 初始化曲库、服务器与账号服务，再接入媒体协议、受限 IPC 和窗口菜单。
    * 已保存在线资源在窗口建立后核验，不阻塞本地曲库展示；首次扫描只针对已有配置目录。
+   * 先恢复按需授权的目录身份再建立窗口，展示歌曲不代表已获得音频播放权限。
    */
   #start = async () => {
     if (process.platform === "win32") {
@@ -128,13 +129,17 @@ export class DesktopApplication {
     this.#accounts = new OnlineAccounts(
       () => this.#window.current,
       state => {
-        this.#online?.searchCache.clear()
+        this.#online?.catalogue.close()
         this.#online?.artists.details.clear()
         this.#online?.refreshAvailability().catch(() => {})
         this.#window.current?.webContents.send("online:accounts-changed", state)
       },
     )
-    this.#online = new OnlineMusic(this.#library, { authFor: id => this.#accounts.credentials(id) })
+    this.#online = new OnlineMusic(this.#library, {
+      authFor: id => this.#accounts.credentials(id),
+      searchProgress: value => this.#window.current?.webContents.send("online:search-progress", value),
+    })
+    await this.#online.catalogue.initialize()
     this.#appearance.apply(this.#library.state.settings)
     const media = new MediaGateway({
       library: this.#library,

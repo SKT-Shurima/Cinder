@@ -3,14 +3,14 @@
  * 播放动作接收当前集合的标识副本，浏览和排序不会重排正在播放的队列。
  */
 import React from "react"
-import { Folder, Heart, ImagePlus, ListMusic, MicVocal, Play, Search, Shuffle } from "lucide-react"
+import { Folder, Heart, ImagePlus, ListMusic, MicVocal, Play, Shuffle } from "lucide-react"
 import TrackTable from "@/features/library/components/TrackTable.jsx"
 import CoverArt from "@/shared/ui/CoverArt.jsx"
 import { durationLabel } from "@/shared/media/trackPresentation.js"
 
 /**
- * 保留当前页筛选值，由应用层统一维护导航后的重置规则。
- * 歌手入口始终可见，方便在歌曲与歌手两种浏览方式之间切换。
+ * 保留当前页的排序和封面筛选，由应用层统一维护导航后的重置规则。
+ * 歌曲查询只使用顶部搜索，工具栏不再创建第二个搜索输入。
  */
 function CollectionToolbar({ page, count, filters, onFilter, onArtists }) {
   return (
@@ -35,7 +35,7 @@ function CollectionToolbar({ page, count, filters, onFilter, onArtists }) {
         </button>
         <select aria-label="歌曲排序" value={filters.sort} onChange={event => onFilter("sort", event.target.value)}>
           {[
-            ["default", page === "artist" ? "热门顺序" : "文件夹顺序"],
+            ["default", page === "artist" ? "热门顺序" : page === "search" ? "匹配顺序" : "文件夹顺序"],
             ["title", "按歌名排序"],
             ["artist", "按歌手排序"],
             ["album", "按专辑排序"],
@@ -46,15 +46,6 @@ function CollectionToolbar({ page, count, filters, onFilter, onArtists }) {
             </option>
           ))}
         </select>
-        <label className="inline-search">
-          <Search size={14} />
-          <input
-            aria-label="在当前列表中搜索"
-            placeholder="搜索此列表"
-            value={filters.query}
-            onChange={event => onFilter("query", event.target.value)}
-          />
-        </label>
       </div>
     </div>
   )
@@ -139,9 +130,11 @@ export default function LibraryCollection({
             emptyMessage={
               page === "playlist"
                 ? "从全部音乐、主题或歌手作品中选择“加入歌单”。"
-                : page === "artist"
-                  ? "当前筛选没有匹配的作品，试试其他关键词或取消筛选。"
-                  : undefined
+                : page === "search"
+                  ? "试试歌名、歌手或专辑，也可以在音乐来源中检查平台和文件夹。"
+                  : page === "artist"
+                    ? "当前筛选没有匹配的作品，试试其他关键词或取消筛选。"
+                    : undefined
             }
             onPlay={id => onPlay(id, ids)}
           />

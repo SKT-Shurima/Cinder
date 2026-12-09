@@ -27,6 +27,7 @@ export default function useAudioPlayer({
   const [currentId, setCurrentId] = useState(null)
   const [queue, setQueue] = useState([])
   const [playing, setPlaying] = useState(false)
+  const [preparingId, setPreparingId] = useState(null)
   const [position, setPosition] = useState(0)
   const [scrubPosition, setScrubPosition] = useState(null)
   const scrubSession = useRef(null)
@@ -118,6 +119,7 @@ export default function useAudioPlayer({
   /**
    * 播放指定歌曲并可按当前列表替换队列。
    * 切歌时清零上次位置，新曲就绪后与旧曲交叉淡化；再次选择当前歌曲则结束重叠并从头播放。
+   * 选择曲库歌曲会结束先前在线准备的界面状态，迟到准备不能抢占播放。
    */
   const playTrack = useCallback(
     (id, ids) => {
@@ -125,6 +127,7 @@ export default function useAudioPlayer({
         return
       }
       onlinePlaybackVersion.current++
+      setPreparingId(null)
       onlineStreamErrors.current.delete(id)
       if (ids) {
         setQueue(ids)
@@ -151,42 +154,50 @@ export default function useAudioPlayer({
    * 把搜索或推荐的混合资源接入统一队列，在线播放前先验证真实音频。
    * 准备失败保持原曲；连续选择或随后播放本地音乐时丢弃过期准备，避免迟到请求抢播。
    * 百首主题队列拆成每批不超过一百首的固定入库命令，超出旧入口限制时也不先开始播放。
+   * 准备状态供混合结果列表展示，只有当前请求可以结束自己的等待提示。
    */
   const startOnlinePlayback = useCallback(
     async (id, ids) => {
       const revision = ++onlinePlaybackVersion.current
-      const selected = tracksById.get(id)
-      if (!selected || selected.kind === "online") {
-        await api.onlinePrepare(id)
-      }
-      if (revision !== onlinePlaybackVersion.current) {
-        return
-      }
-      const selectedIds = [...new Set([...(ids || [id]), id])]
-      const onlineIds = selectedIds.filter(value => !tracksById.has(value) || tracksById.get(value).kind === "online")
-      for (let start = 0; start < onlineIds.length; start += 100) {
-        const result = await api.onlineAdd(onlineIds.slice(start, start + 100))
+      setPreparingId(id)
+      try {
+        const selected = tracksById.get(id)
+        if (!selected || selected.kind === "online") {
+          await api.onlinePrepare(id)
+        }
         if (revision !== onlinePlaybackVersion.current) {
           return
         }
-        setLibrary(result.library)
+        const selectedIds = [...new Set([...(ids || [id]), id])]
+        const onlineIds = selectedIds.filter(value => !tracksById.has(value) || tracksById.get(value).kind === "online")
+        for (let start = 0; start < onlineIds.length; start += 100) {
+          const result = await api.onlineAdd(onlineIds.slice(start, start + 100))
+          if (revision !== onlinePlaybackVersion.current) {
+            return
+          }
+          setLibrary(result.library)
+        }
+        setQueue(selectedIds)
+        onlineStreamErrors.current.delete(id)
+        playRequested.current = true
+        resumePosition.current = 0
+        if (id === currentTrackIdentity.current) {
+          playback.current?.seek(0)
+          playback.current?.play()
+        } else {
+          setPosition(0)
+          setDuration(0)
+          setCurrentId(id)
+        }
+        api
+          .played(id)
+          .then(history => setLibrary(value => (value ? { ...value, history } : value)))
+          .catch(report)
+      } finally {
+        if (revision === onlinePlaybackVersion.current) {
+          setPreparingId(null)
+        }
       }
-      setQueue(selectedIds)
-      onlineStreamErrors.current.delete(id)
-      playRequested.current = true
-      resumePosition.current = 0
-      if (id === currentTrackIdentity.current) {
-        playback.current?.seek(0)
-        playback.current?.play()
-      } else {
-        setPosition(0)
-        setDuration(0)
-        setCurrentId(id)
-      }
-      api
-        .played(id)
-        .then(history => setLibrary(value => (value ? { ...value, history } : value)))
-        .catch(report)
     },
     [report, tracksById],
   )
@@ -207,14 +218,24 @@ export default function useAudioPlayer({
   )
 
   /**
-   * 把单首在线资源追加到现有本地、远程或在线混合队列，不跳转当前播放位置。
-   * 歌曲对象由主进程的已知搜索结果决定，界面只传入稳定标识。
+   * 将曲库、歌单或统一搜索中选择的歌曲追加到混合队列，不改变当前播放位置。
+   * 新在线结果先保存稳定身份，本地和远程记录直接引用索引；失败保留原队列并反馈原因。
    */
-  const appendOnlineQueue = useCallback(async id => {
-    const result = await api.onlineAdd([id])
-    setLibrary(result.library)
-    setQueue(value => (value.includes(id) ? value : [...value, id]))
-  }, [])
+  const appendQueue = useCallback(
+    async id => {
+      try {
+        const selected = tracksById.get(id)
+        if (!selected || selected.kind === "online") {
+          const result = await api.onlineAdd([id])
+          setLibrary(result.library)
+        }
+        setQueue(value => (value.includes(id) ? value : [...value, id]))
+      } catch (error) {
+        report(error)
+      }
+    },
+    [tracksById, report],
+  )
 
   /**
    * 根据队列切换相邻歌曲，结束事件遵循单曲或列表循环设置。
@@ -497,6 +518,7 @@ export default function useAudioPlayer({
     queue,
     queueTracks,
     playing,
+    preparingId,
     position,
     displayedPosition: scrubPosition ?? position,
     duration,
@@ -508,7 +530,7 @@ export default function useAudioPlayer({
     playTrack,
     startOnlinePlayback,
     playDiscovered,
-    appendOnlineQueue,
+    appendQueue,
     step,
     toggle,
     pause,

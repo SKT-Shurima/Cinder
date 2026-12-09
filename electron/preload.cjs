@@ -1,6 +1,7 @@
 /**
  * 向界面暴露固定的音乐、窗口控制和系统播放状态同步能力，隔离 Node.js 与网页执行环境。
  * 界面只能提交歌曲标识、受限配置和白名单窗口操作，不能访问任意文件或任意 IPC 通道。
+ * 官方目录按查询编号推送安全元数据，界面可结束自己发起的搜索。
  */
 const { contextBridge, ipcRenderer } = require("electron")
 
@@ -55,6 +56,8 @@ contextBridge.exposeInMainWorld("cinder", {
   savePlayer: value => invoke("library:player", value),
   settings: value => invoke("library:settings", value),
   onlineSearch: input => invoke("online:search", input),
+  onlineSearchCancel: id => invoke("online:search-cancel", id),
+  onOnlineSearchProgress: listener => subscribe("online:search-progress", listener),
   onlineRecommendations: input => invoke("online:recommendations", input),
   onlineTheme: input => invoke("online:theme", input),
   onlineThemeCancel: id => invoke("online:theme-cancel", id),

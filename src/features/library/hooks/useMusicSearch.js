@@ -1,72 +1,146 @@
 /**
- * 全局搜索即时匹配本地与远程索引，停止输入后再补充已启用的在线平台。
- * 同一份结果同时服务建议框和完整结果页，播放进度不会触发重复请求。
+ * 顶部搜索同时服务即时建议和完整结果页，本地、远程索引先显示，在线目录随后补充。
+ * 只查询官方目录，播放交给官方会话授权；查询取消不影响已经播放或入队的歌曲。
  */
-import { useEffect, useMemo, useRef, useState } from "react"
-import { isTrackEnabled } from "@/features/library/model/libraryVisibility.js"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { normalizeMusicProviders } from "#shared/musicSources"
+import { mergeMusicSearch, searchIndexedMusic } from "../model/musicSearch.js"
 
 /**
- * 合并索引匹配和延迟在线匹配，所有网络结果都校验查询版本与来源设置。
- * 输入法组合期间不请求；清空、改词或禁用平台会立即隐藏旧结果，迟到响应不能回填。
- * 当前会话确认无法播放的在线歌曲不参与索引与联网结果合并，避免已经隐藏的歌曲再次出现在建议中。
+ * 管理唯一搜索会话，改词、输入法组合、关闭平台和卸载都会取消旧查询。
+ * 后续页只追加当前关键词的结果，部分平台失败不会清空本地、远程或已显示的在线记录。
+ * 只通过现有 IPC 查询目录，不把歌曲地址、账号或可写曲库传入搜索组件。
  */
 export default function useMusicSearch({ api, query, library, composing }) {
   const keyword = query.trim().toLocaleLowerCase()
-  const revision = useRef(0)
-  const [remote, setRemote] = useState({ key: "", tracks: [], errors: [], loading: false })
   const onlineEnabled = library?.settings.musicSources?.online !== false
-  const providerKey = JSON.stringify(library?.settings.musicProviders || {})
+  const providerKey = JSON.stringify(normalizeMusicProviders(library?.settings.musicProviders))
   const key = `${keyword}:${onlineEnabled}:${providerKey}`
+  const [pagination, setPagination] = useState({ key: "", page: 1 })
+  const [attempt, setAttempt] = useState(0)
+  const [remote, setRemote] = useState({ key: "", tracks: [], errors: [], loading: false, hasMore: false })
+  const latest = useRef(remote)
+  latest.current = remote
+  const activeRequest = useRef(null)
+  const page = pagination.key === key ? pagination.page : 1
   const indexed = useMemo(
-    () =>
-      !keyword
-        ? []
-        : (library?.tracks || []).filter(
-            track =>
-              isTrackEnabled(track, library?.settings) &&
-              `${track.title} ${track.artist} ${track.album} ${track.filename}`.toLocaleLowerCase().includes(keyword),
-          ),
+    () => searchIndexedMusic(library?.tracks || [], library?.settings, keyword),
     [library?.tracks, library?.settings, keyword],
   )
+
+  useEffect(
+    () =>
+      api.onOnlineSearchProgress?.(value => {
+        const request = activeRequest.current
+        if (request && !request.cancelled && request.id === value.requestId) {
+          setRemote({
+            key: request.key,
+            tracks: mergeMusicSearch(request.base, value.tracks),
+            errors: value.errors || [],
+            loading: true,
+            hasMore: false,
+          })
+        }
+      }),
+    [api],
+  )
+
   useEffect(() => {
-    const version = ++revision.current
-    if (
-      !keyword ||
-      !onlineEnabled ||
-      composing ||
-      !api.onlineSearch ||
-      !Object.values(library?.settings.musicProviders || { default: true }).some(value => value !== false)
-    ) {
+    if (!keyword || composing || !onlineEnabled || !api.onlineSearch || !Object.values(JSON.parse(providerKey)).some(Boolean)) {
       return
     }
-    setRemote({ key, tracks: [], errors: [], loading: true })
-    const timer = setTimeout(async () => {
+    const request = {
+      id: crypto.randomUUID(),
+      key,
+      cancelled: false,
+      base: page > 1 && latest.current.key === key ? latest.current.tracks : [],
+    }
+    activeRequest.current = request
+    setRemote({ key, tracks: request.base, errors: [], loading: true, hasMore: false })
+    request.timer = setTimeout(async () => {
       try {
-        const result = await api.onlineSearch({ keyword, provider: "all", page: 1 })
-        if (version === revision.current) {
-          setRemote({ key, tracks: result.tracks, errors: result.errors, loading: false })
+        const result = await api.onlineSearch({
+          keyword,
+          provider: "all",
+          page,
+          requestId: request.id,
+        })
+        if (!request.cancelled && activeRequest.current === request) {
+          setRemote({
+            key,
+            tracks: mergeMusicSearch(request.base, result.tracks),
+            errors: result.errors,
+            loading: false,
+            hasMore: result.tracks.length >= 20 && page < 50,
+          })
+          activeRequest.current = null
         }
       } catch {
-        if (version === revision.current) {
-          setRemote({ key, tracks: [], errors: [{ message: "在线平台暂时无法连接，本地与远程结果仍可使用。" }], loading: false })
+        if (!request.cancelled && activeRequest.current === request) {
+          setRemote(value => ({
+            ...value,
+            key,
+            loading: false,
+            hasMore: false,
+            errors: [{ message: "部分音乐来源暂时无法连接，已有结果仍可播放。" }],
+          }))
+          activeRequest.current = null
         }
       }
     }, 450)
     return () => {
-      clearTimeout(timer)
-      revision.current++
+      request.cancelled = true
+      clearTimeout(request.timer)
+      api.onlineSearchCancel?.(request.id).catch(() => {})
+      if (activeRequest.current === request) {
+        activeRequest.current = null
+      }
     }
-  }, [key, composing, api])
+  }, [key, keyword, onlineEnabled, providerKey, page, composing, attempt, api])
+
+  /**
+   * 停止仍在等待的目录请求并保留已显示结果，不清空播放器或队列。
+   * 新关键词和显式重试会创建新的会话，旧回调不能再写入当前结果。
+   */
+  const cancel = useCallback(() => {
+    const request = activeRequest.current
+    if (!request) {
+      return
+    }
+    request.cancelled = true
+    clearTimeout(request.timer)
+    api.onlineSearchCancel?.(request.id).catch(() => {})
+    activeRequest.current = null
+    setRemote(value => ({ ...value, loading: false }))
+  }, [api])
+
+  /**
+   * 只为当前关键词追加下一批目录，加载期间不重复翻页。
+   */
+  const more = useCallback(() => {
+    if (latest.current.key === key && latest.current.hasMore && !latest.current.loading) {
+      setPagination({ key, page: page + 1 })
+    }
+  }, [key, page])
+
+  /**
+   * 显式重试当前批次，保留之前页的结果并沿用相同来源开关。
+   */
+  const retry = useCallback(() => setAttempt(value => value + 1), [])
   const active = !composing && onlineEnabled && remote.key === key
   const tracks = useMemo(
-    () => [
-      ...new Map(
-        [...indexed, ...(active ? remote.tracks : [])]
-          .filter(track => library?.onlineAvailability?.[track.id] !== false)
-          .map(track => [track.id, track]),
-      ).values(),
-    ],
+    () =>
+      mergeMusicSearch(indexed, active ? remote.tracks : []).filter(track => library?.onlineAvailability?.[track.id] !== false),
     [indexed, active, remote.tracks, library?.onlineAvailability],
   )
-  return { tracks, loading: active && remote.loading, errors: active ? remote.errors : [], onlineEnabled }
+  return {
+    tracks,
+    loading: active && remote.loading,
+    errors: active ? remote.errors : [],
+    hasMore: active && remote.hasMore,
+    onlineEnabled,
+    more,
+    retry,
+    cancel,
+  }
 }
